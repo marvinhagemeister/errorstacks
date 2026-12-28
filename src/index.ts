@@ -116,7 +116,21 @@ const CHROME_IE_NATIVE_NO_LINE = /^at\s(<.*>)$/;
 const CHROME_IE_NATIVE = /^\s*at\s(<.*>):(\d+):(\d+)$/;
 // at foo.bar(bob) (foo.bar.js:123:39)
 // at foo.bar(bob) (foo.bar.js:123:39 <- original.js:123:34)
-const CHROME_IE_FUNCTION = /^at\s(.*)\s\((.*)\)$/;
+function locationStart(str: string): number {
+	// Match the final closing parenthesis with its opening one. Both the
+	// function name and the location can contain parentheses.
+	let depth = 1;
+	for (let i = str.length - 2; i > 0; i--) {
+		if (str[i] === ")") depth++;
+		if (str[i] === "(" && --depth === 0) {
+			if (/\s/.test(str[i - 1])) return i;
+			break;
+		}
+	}
+	// Keep the previous split for paths with unbalanced parentheses.
+	return str.lastIndexOf(" (") + 1;
+}
+
 // >= Chrome 88
 // spy() at Component.Foo [as constructor] (original.js:123:34)
 // spy() at Component.Foo [as constructor] (foo.bar.js:123:39 <- original.js:123:34)
@@ -160,12 +174,16 @@ function parseChromeIe(lines: string[]): StackFrame[] {
 			continue;
 		}
 
-		const withFn = str.match(CHROME_IE_FUNCTION);
-		if (withFn) {
-			frame.name = withFn[1];
-			parseMapped(frame, withFn[2]);
-			frames.push(frame);
-			continue;
+		if (/^at\s/.test(str) && str.endsWith(")")) {
+			// V8 prefixes evaluated code with the location that called eval.
+			const call = str.replace(/ \(eval at .*\), /, " (");
+			const start = locationStart(call);
+			if (start > 3) {
+				frame.name = call.slice(3, start - 1);
+				parseMapped(frame, call.slice(start + 1, -1));
+				frames.push(frame);
+				continue;
+			}
 		}
 
 		const blank = str.match(CHROME_BLANK);
