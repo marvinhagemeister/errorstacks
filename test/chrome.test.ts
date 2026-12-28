@@ -255,6 +255,34 @@ describe("Chrome", () => {
 		]);
 	});
 
+	it("should preserve parentheses in V8 file paths and function names", () => {
+		const trace = String.raw`Error
+    at Object.fn (C:\Program Files (x86)\app\index.js:5:10)
+    at render (async) (/srv/app/(dashboard)/page.js:12:9)`;
+		const frames = parseStackTrace(trace);
+		expect(frames[0]).to.include({
+			name: "Object.fn",
+			fileName: String.raw`C:\Program Files (x86)\app\index.js`,
+			line: 5,
+			column: 10,
+		});
+		expect(frames[1]).to.include({
+			name: "render (async)",
+			fileName: "/srv/app/(dashboard)/page.js",
+		});
+	});
+
+	it("should use the evaluated location instead of the eval origin", () => {
+		const trace =
+			"Error\n    at eval (eval at run (/srv/a.js:1:1), <anonymous>:2:3)";
+		expect(parseStackTrace(trace)[0]).to.include({
+			name: "eval",
+			fileName: "<anonymous>",
+			line: 2,
+			column: 3,
+		});
+	});
+
 	it("should match function with parens", () => {
 		const trace = `Error
   at addHookStack (<anonymous>:2786:16)
